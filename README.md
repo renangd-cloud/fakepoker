@@ -13,6 +13,7 @@ The API is fully documented using the OpenAPI 3.0 specification. You can access 
 * **Raw OpenAPI Specification (YAML)**: `http://localhost:3000{API_PREFIX}/docs/openapi.yaml`
   *(e.g., `http://localhost:3000/fakepoker/api/docs/openapi.yaml`)*
 
+> Do note that there is a Postman Collection available at the project's root directory called `FakePokerAPI.postman_collection.json`.
 ---
 
 ## 🚀 Key Features
