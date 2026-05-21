@@ -1,0 +1,618 @@
+openapi: 3.0.0
+info:
+  title: FakePoker REST API
+  description: API for managing multiplayer card games, decks, and players, with support for shuffling, dealing, and hand value calculation.
+  version: 1.0.0
+servers:
+  - url: http://localhost:3000/api
+    description: Local development server
+paths:
+  /health:
+    get:
+      summary: Health Check
+      description: Basic health check endpoint to verify the API is running.
+      responses:
+        '200':
+          description: Server is healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: OK
+
+  /games:
+    post:
+      summary: Create Game
+      description: Creates a new game instance with a unique UUID.
+      responses:
+        '201':
+          description: Game successfully created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  gameId:
+                    type: string
+                    format: uuid
+                    example: 2e8a156e-8260-449e-b9b5-90180210214a
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    get:
+      summary: List Games
+      description: Retrieves a list of all active games along with their metadata.
+      responses:
+        '200':
+          description: A wrapped list of active games
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - total
+                  - games
+                properties:
+                  total:
+                    type: integer
+                    example: 1
+                  games:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/GameMetadata'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /games/{gameId}:
+    delete:
+      summary: Delete Game
+      description: Deletes a game by ID and unlinks all decks and players associated with it.
+      parameters:
+        - name: gameId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Game successfully deleted
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /decks:
+    post:
+      summary: Create Standalone Deck
+      description: Creates a new standard 52-card deck in the standalone deck pool.
+      responses:
+        '201':
+          description: Deck successfully created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  deckId:
+                    type: string
+                    format: uuid
+                    example: 6a8d6e3c-84fa-4be1-97b0-27f3de6c2e8c
+                  cards:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Card'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    get:
+      summary: List Decks
+      description: Retrieves a list of all decks (standalone and game-linked).
+      responses:
+        '200':
+          description: A wrapped list of decks
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - total
+                  - decks
+                properties:
+                  total:
+                    type: integer
+                    example: 1
+                  decks:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/DeckMetadata'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /games/{gameId}/decks:
+    post:
+      summary: Add Deck to Game Shoe
+      description: Adds a deck to the game shoe. If a deckId is provided in the request body, it retrieves that standalone deck and links it. Otherwise, it generates a new deck on the fly.
+      parameters:
+        - name: gameId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                deckId:
+                  type: string
+                  format: uuid
+                  example: 6a8d6e3c-84fa-4be1-97b0-27f3de6c2e8c
+      responses:
+        '200':
+          description: Deck successfully added to the game
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: Deck added successfully to game deck
+                  totalCards:
+                    type: integer
+                    example: 52
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /games/{gameId}/shuffle:
+    post:
+      summary: Shuffle Game Shoe
+      description: Shuffles the game's shoe (all cards remaining in the game deck) using the Fisher-Yates algorithm.
+      parameters:
+        - name: gameId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Shoe successfully shuffled
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /games/{gameId}/deck/suit-counts:
+    get:
+      summary: Get Remaining Cards by Suit
+      description: Returns the counts of undealt cards remaining in the game's shoe, grouped by suit.
+      parameters:
+        - name: gameId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Suit counts retrieved successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  hearts:
+                    type: integer
+                    example: 13
+                  spades:
+                    type: integer
+                    example: 13
+                  clubs:
+                    type: integer
+                    example: 12
+                  diamonds:
+                    type: integer
+                    example: 13
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /games/{gameId}/deck/card-counts:
+    get:
+      summary: Get Detailed Remaining Card Counts
+      description: Returns detailed counts of remaining undealt cards, sorted by suit (hearts -> spades -> clubs -> diamonds) and value descending.
+      parameters:
+        - name: gameId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: A wrapped list of card counts
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - total
+                  - cardCounts
+                properties:
+                  total:
+                    type: integer
+                    example: 52
+                  cardCounts:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/CardCount'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /players:
+    post:
+      summary: Create Standalone Player
+      description: Creates a standalone player without associating them with any game.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - name
+              properties:
+                name:
+                  type: string
+                  example: Alice
+      responses:
+        '201':
+          description: Player successfully created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: string
+                    format: uuid
+                    example: a5c8e370-1de9-482d-88b9-183ad820b22d
+                  name:
+                    type: string
+                    example: Alice
+        '400':
+          $ref: '#/components/responses/BadRequest'
+    get:
+      summary: List Registered Players
+      description: Returns a list of all players currently registered in the system.
+      responses:
+        '200':
+          description: A wrapped list of players
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - total
+                  - players
+                properties:
+                  total:
+                    type: integer
+                    example: 1
+                  players:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/PlayerMetadata'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /games/{gameId}/players:
+    post:
+      summary: Add Player to Game
+      description: Associates an existing standalone player with a game.
+      parameters:
+        - name: gameId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - playerId
+              properties:
+                playerId:
+                  type: string
+                  format: uuid
+                  example: a5c8e370-1de9-482d-88b9-183ad820b22d
+      responses:
+        '201':
+          description: Player successfully added to game
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: string
+                    format: uuid
+                    example: a5c8e370-1de9-482d-88b9-183ad820b22d
+                  name:
+                    type: string
+                    example: Alice
+                  hand:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Card'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    get:
+      summary: Get Game Players Sorted by Hand Value
+      description: Returns the list of players in the game sorted in descending order by their total hand value.
+      parameters:
+        - name: gameId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: A wrapped list of sorted players
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - total
+                  - players
+                properties:
+                  total:
+                    type: integer
+                    example: 2
+                  players:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/SortedPlayer'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /games/{gameId}/players/{playerId}:
+    delete:
+      summary: Remove Player from Game
+      description: Removes a player from the game, unlinking them (resetting gameId to null) and clearing their hand.
+      parameters:
+        - name: gameId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: playerId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Player successfully removed
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /games/{gameId}/players/{playerId}/deal:
+    post:
+      summary: Deal Cards to Player
+      description: Deals a specified number of cards from the shoe to the player's hand.
+      parameters:
+        - name: gameId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: playerId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - count
+              properties:
+                count:
+                  type: integer
+                  minimum: 1
+                  example: 5
+      responses:
+        '200':
+          description: Cards successfully dealt
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  dealt:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Card'
+                  hand:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Card'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /games/{gameId}/players/{playerId}/cards:
+    get:
+      summary: Get Player Hand
+      description: Returns the cards in the hand of a specific player in the game.
+      parameters:
+        - name: gameId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: playerId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: A wrapped list of the player's cards
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - total
+                  - cards
+                properties:
+                  total:
+                    type: integer
+                    example: 5
+                  cards:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Card'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+components:
+  schemas:
+    Card:
+      type: object
+      properties:
+        suit:
+          type: string
+          enum: [hearts, spades, clubs, diamonds]
+          example: hearts
+        value:
+          type: string
+          enum: [Ace, '2', '3', '4', '5', '6', '7', '8', '9', '10', Jack, Queen, King]
+          example: King
+
+    GameMetadata:
+      type: object
+      properties:
+        gameId:
+          type: string
+          format: uuid
+          example: 2e8a156e-8260-449e-b9b5-90180210214a
+        playerCount:
+          type: integer
+          example: 2
+        deckCount:
+          type: integer
+          example: 1
+        undealtCardsCount:
+          type: integer
+          example: 42
+
+    DeckMetadata:
+      type: object
+      properties:
+        deckId:
+          type: string
+          format: uuid
+          example: 6a8d6e3c-84fa-4be1-97b0-27f3de6c2e8c
+        gameId:
+          type: string
+          format: uuid
+          nullable: true
+          example: 2e8a156e-8260-449e-b9b5-90180210214a
+
+    PlayerMetadata:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: a5c8e370-1de9-482d-88b9-183ad820b22d
+        name:
+          type: string
+          example: Alice
+        gameId:
+          type: string
+          format: uuid
+          nullable: true
+          example: null
+
+    SortedPlayer:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: a5c8e370-1de9-482d-88b9-183ad820b22d
+        name:
+          type: string
+          example: Alice
+        totalValue:
+          type: integer
+          example: 23
+        hand:
+          type: array
+          items:
+            $ref: '#/components/schemas/Card'
+
+    CardCount:
+      type: object
+      properties:
+        suit:
+          type: string
+          example: hearts
+        value:
+          type: string
+          example: King
+        count:
+          type: integer
+          example: 2
+
+    ErrorBody:
+      type: object
+      properties:
+        error:
+          type: string
+          example: Game with ID 2e8a156e-8260-449e-b9b5-90180210214a not found.
+
+  responses:
+    BadRequest:
+      description: Invalid request or input validation error
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorBody'
+    NotFound:
+      description: The requested resource was not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorBody'
+    InternalServerError:
+      description: Internal server error
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorBody'
